@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tune or Talk: is it music or speech?</title><meta name="description" content="Record five seconds or choose a sound file. Your browser says if it is music or speech, and shows the six clues it used.">
+<style>
+@font-face{font-family:Big;src:url(fonts/Boldonse-Regular.ttf)}@font-face{font-family:Work;src:url(fonts/WorkSans-Regular.ttf)}@font-face{font-family:Work;font-weight:700;src:url(fonts/WorkSans-Bold.ttf)}
+:root{--shell:#f0641e;--dark:#231a17;--cream:#fbeed3;--teal:#0e7c7b;--sun:#ffc53a}
+*{box-sizing:border-box}body{margin:0;background:var(--sun);color:var(--dark);font:17px/1.45 Work,Arial,sans-serif;padding:30px 16px 60px}main{max-width:980px;margin:auto}
+h1{font:400 clamp(28px,5.6vw,58px)/1.5 Big,Impact;margin:0}p{margin:0 0 12px;max-width:62ch}
+.deck{background:var(--shell);border-radius:26px;padding:22px;border-bottom:12px solid #b8430c;margin:18px 0 26px}
+.window{background:var(--dark);border-radius:14px;padding:16px;color:var(--cream)}canvas{width:100%;height:170px;display:block}
+.dial{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;font-weight:700;margin-top:10px}.scale{height:30px;border-radius:6px;background:repeating-linear-gradient(90deg,#fbeed333 0 2px,transparent 2px 5%);position:relative;border-bottom:2px solid var(--cream)}.scale i{position:absolute;top:-6px;width:6px;height:42px;margin-left:-3px;background:var(--sun);left:50%;border-radius:3px;transition:left .5s cubic-bezier(.2,.8,.3,1)}
+#answer{font:400 clamp(20px,3.6vw,34px)/1.6 Big,Impact;color:var(--sun);min-height:56px;margin:6px 0 0}
+.keys{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}button,.file{flex:1 1 170px;min-height:58px;border:0;border-radius:8px 8px 12px 12px;background:var(--cream);color:var(--dark);font:700 17px Work,Arial;border-bottom:7px solid #cbb78c;cursor:pointer;display:grid;place-items:center;text-align:center;padding:4px 10px}button:active,.file:active{transform:translateY(4px);border-bottom-width:3px}button:focus-visible,.file:focus-within,a:focus-visible{outline:4px solid var(--teal);outline-offset:2px}button:disabled{opacity:.6;cursor:default}#rec{background:#c81e2c;color:#fff;border-color:#7f0f19}.file input{position:absolute;opacity:0;width:1px;height:1px}
+h2{font:700 24px Work,Arial;margin:0 0 8px}ul{list-style:none;margin:0;padding:0;border-top:3px solid var(--dark)}li{display:grid;grid-template-columns:1fr 1.05fr;gap:18px;padding:11px 0;border-bottom:1.5px solid #231a1755;align-items:center}li b{display:block}li small{font-size:15px}
+.pull{height:22px;position:relative;background:linear-gradient(var(--dark),var(--dark)) center/2px 100% no-repeat}.pull i{position:absolute;top:3px;height:16px;transition:width .4s}.ends{display:grid;grid-template-columns:1fr 1.05fr;gap:18px;font-weight:700;margin-bottom:4px}.ends span:last-child{display:flex;justify-content:space-between}a{color:inherit}
+@media(max-width:640px){.deck{padding:12px;border-radius:18px}li,.ends{grid-template-columns:1fr;gap:6px}.ends span:first-child{display:none}}
+</style></head><body><main>
+<h1>Tune or talk?</h1><p>Play a sound to it. It listens for five seconds, says if it's music or speech, and shows which clues tipped it.</p>
+<div class="deck"><div class="window"><canvas id="wave" role="img" aria-label="Loudness and pitch of the sound"></canvas><div class="dial"><span>TUNE</span><div class="scale"><i id="needle"></i></div><span>TALK</span></div></div>
+<div class="window" style="margin-top:12px;padding:4px 16px" aria-live="polite"><div id="answer">Press a key</div></div>
+<div class="keys"><button id="rec">● Record 5 seconds</button><label class="file">Choose a sound file<input type="file" id="file" accept="audio/*,video/mp4"></label><button id="tune">Play a tune</button><button id="talk">Play a mumble</button></div></div>
+<h2>The six clues</h2><div class="ends"><span></span><span><span>← sounds like music</span><span>sounds like speech →</span></span></div><ul id="clues"></ul>
+<p style="margin-top:18px"><small>Your sound stays in your browser. Nothing is uploaded or saved. It learned from Axiomyra's own soundtracks and from text read by two computer voices, and got 193 of 197 held-back clips right. Real rooms, singing and talking over music are harder, so it will sometimes be wrong. <a href="https://github.com/axiomyra/tune-or-talk">Code and tests</a>. Made by <a href="https://www.axiomyra.workers.dev">Axiomyra</a>.</small></p>
+</main><script src="listen.js"></script><script src="examples.js"></script><script>
+const $ = (i) => document.getElementById(i), L = Listen; let ctx = null, last = null, playing = null, busy = false;
+const audio = () => { ctx = ctx || new (window.AudioContext || webkitAudioContext)(); ctx.resume(); return ctx; };
+function stop() { if (playing) { playing.onended = null; try { playing.stop(); } catch {} playing = null; } }
+function draw(p) {
+  const c = $('wave'), d = devicePixelRatio || 1, W = c.clientWidth, H = 170, g = c.getContext('2d'); c.width = W * d; c.height = H * d; g.scale(d, d);
+  if (!last) { g.strokeStyle = '#fbeed366'; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke(); return; }
+  const f = last.clues.frames, top = Math.max(...f.map((v) => v.loud)), n = Math.floor(W / 5);
+  for (let i = 0; i < n; i++) { const a = f[Math.floor(i / n * f.length)], h = Math.max(2, a.loud / top * H * .92); g.fillStyle = i / n <= p ? '#f0641e' : '#fbeed355'; g.fillRect(i * 5, H / 2 - h / 2, 3, h); }
+  g.fillStyle = '#ffc53a'; f.forEach((a, i) => { if (i / f.length <= p && a.loud > top * .08 && a.strong > .08) g.fillRect(i / f.length * W, H - 10 - Math.max(0, Math.min(1, (a.pitch + 27) / 54)) * (H - 20), 3, 3); });
+}
+function show(r) {
+  $('needle').style.left = r ? 3 + r.talk * 94 + '%' : '50%';
+  $('clues').innerHTML = L.CLUES.map((c, i) => { const p = r ? r.parts[i] : 0, w = Math.min(50, Math.abs(p) * 18); return `<li><span><b>${c.label}</b><small>${r ? (Math.abs(p) < .15 ? 'Not much help here' : p > 0 ? c.talk : c.tune) : c.talk + '. ' + c.tune + '.'}</small></span><span class="pull"><i style="width:${w}%;${p > 0 ? 'left:50%;background:#0e7c7b' : 'right:50%;background:#c81e2c'}"></i></span></li>`; }).join('');
+}
+function hear(samples, play) {
+  stop(); const five = samples.subarray(0, 5 * L.RATE), r = L.listen(five); last = r; show(null);
+  if (!r) { $('answer').textContent = 'Too quiet or too short'; draw(0); return; }
+  const say = () => { show(r); $('answer').textContent = r.answer === 'talk' ? 'Speech' : r.answer === 'tune' ? 'Music' : 'Not sure'; draw(1); };
+  if (!play) return say();
+  const a = audio(), b = a.createBuffer(1, five.length, L.RATE), s = a.createBufferSource(); b.copyToChannel(five, 0); s.buffer = b; s.connect(a.destination); s.start(); playing = s; const t0 = a.currentTime; $('answer').textContent = 'Listening…';
+  s.onended = () => { playing = null; say(); }; (function tick() { if (playing !== s) return; draw((a.currentTime - t0) / b.duration); requestAnimationFrame(tick); })();
+}
+async function toSamples(buffer) { const b = await audio().decodeAudioData(buffer), o = new OfflineAudioContext(1, Math.max(1, Math.ceil(Math.min(b.duration, 6) * L.RATE)), L.RATE), s = o.createBufferSource(); s.buffer = b; s.connect(o.destination); s.start(); return (await o.startRendering()).getChannelData(0); }
+$('tune').onclick = () => { if (!busy) hear(Examples.tune(), true); }; $('talk').onclick = () => { if (!busy) hear(Examples.mumble(), true); };
+$('file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f || busy) return; if (f.size > 60e6) { $('answer').textContent = 'That file is too big'; return; } try { hear(await toSamples(await f.arrayBuffer()), true); } catch { stop(); $('answer').textContent = "Can't read that file"; } };
+$('rec').onclick = async () => {
+  if (busy) return; busy = true; stop(); $('rec').disabled = true; let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true }); const m = new MediaRecorder(mic), parts = []; m.ondataavailable = (e) => parts.push(e.data);
+    const done = new Promise((y) => { m.onstop = y; }); m.start(); for (let s = 5; s > 0; s--) { $('answer').textContent = 'Recording ' + s; await new Promise((y) => setTimeout(y, 1000)); } await new Promise((y) => setTimeout(y, 200)); m.stop(); await done;
+    hear(await toSamples(await new Blob(parts).arrayBuffer()), false);
+  } catch (e) { $('answer').textContent = e && e.name === 'NotAllowedError' ? 'The microphone is off' : "Couldn't record"; }
+  if (mic) mic.getTracks().forEach((t) => t.stop()); busy = false; $('rec').disabled = false;
+};
+addEventListener('resize', () => draw(1)); show(null); draw(0);
+</script></body></html>
